@@ -1,5 +1,27 @@
 # CodeRevival
 
+
+GitHub URL / local path
+        ↓
+   clone + analyze  →  repo_profile.json / PHASE1_SUMMARY.md
+        ↓
+   ┌──── Python deps? ────┐              ┌── JS/Go/Rust/Java? ──┐
+   ↓                      ↓              ↓                      ↓
+ config.yaml          skip VC         npm/go/cargo/mvn      skip multilang
+   ↓                                  install + test/build
+ vclimb -v
+   ↓ (optional --full)
+ full climb + smoke/CI/app HTTP
+   ↓ (optional)
+ history retry if -v fails
+   ↓ (optional)
+ code patches + re-check
+   ↓
+ environment.yml + Dockerfile.revival
+   ↓
+ REVIVAL_REPORT.md + revival_log.json
+
+ 
 Autonomous repository revival tool for Python projects. Automatically analyzes GitHub repositories and generates VersionClimber configurations to find working dependency combinations.
 
 ## Installation
