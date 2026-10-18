@@ -5,13 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "coderevival"
 version = "0.1.0"
-description = "Autonomous repository revival tool for Python projects"
-readme = "README.md"
-requires-python = ">=3.8"
-dependencies = []
-
-[project.optional-dependencies]
-yaml = ["pyyaml>=6"]
+description = "CodeRevival Phase 1 repository analysis"
+readme = "INDEX.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pyyaml>=6",
+]
 
 [project.scripts]
 coderevival = "coderevival.cli:main"

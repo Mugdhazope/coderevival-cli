@@ -68,13 +68,36 @@ def detect_blockers_and_services(
 def compute_readiness(
     primary_lang: str,
     blockers: list[str],
+    *,
+    has_python_pipeline: bool = True,
+    ecosystems: list[str] | None = None,
 ) -> tuple[str, list[str]]:
     notes: list[str] = []
-    if primary_lang != "python":
-        notes.append(f"Primary language is {primary_lang}; Python VersionClimber pipeline not primary.")
+    ecosystems = ecosystems or []
+
+    if ecosystems:
+        notes.append(
+            f"Non-Python ecosystems detected ({', '.join(ecosystems)}); "
+            "extracted for report only — no npm/cargo/go VersionClimber."
+        )
+
+    if not has_python_pipeline:
+        notes.append(
+            f"Primary language is {primary_lang}; no Python deps for VersionClimber."
+        )
         return "unsupported", notes
 
-    heavy = [b for b in blockers if b in ("tensorflow_listed", "pytorch_listed", "dvc_data", "ci_secrets_aws")]
+    if primary_lang != "python":
+        notes.append(
+            f"Primary language is {primary_lang}, but Python deps present — "
+            "VersionClimber can climb Python subset only."
+        )
+
+    heavy = [
+        b
+        for b in blockers
+        if b in ("tensorflow_listed", "pytorch_listed", "dvc_data", "ci_secrets_aws")
+    ]
     if heavy:
         notes.append("Heavy ML, DVC, or CI secrets suggest limited unattended revival.")
         return "limited", notes
@@ -83,5 +106,5 @@ def compute_readiness(
         notes.append("Minor blockers flagged; manual review recommended.")
         return "limited", notes
 
-    notes.append("Suitable for Python dependency pipeline (Phase B next steps).")
+    notes.append("Suitable for Python dependency pipeline.")
     return "ready", notes

@@ -33,7 +33,20 @@ python -m coderevival analyze <github-url> --generate-config
 **Output:**
 - `config.yaml` - Ready for VersionClimber
 
-### 3. Run VersionClimber
+### 3. One-shot revive (analyze + config + vclimb -v + report)
+
+```bash
+python -m coderevival revive <github-url>
+# Optional: --full   (full VersionClimber search; may take hours)
+# Optional: --skip-vclimb
+```
+
+**Output:**
+- `repo_profile.json`, `PHASE1_SUMMARY.md`, `config.yaml`
+- `vclimb-v.log`
+- `REVIVAL_REPORT.md`, `revival_log.json`
+
+### 4. Run VersionClimber manually
 
 ```bash
 vclimb --conf config.yaml -v  # Quick version check
@@ -51,10 +64,17 @@ vclimb --conf config.yaml     # Full search
 
 ### Intelligent Config Generation
 - **Package selection**: Priority-based heuristics (scientific → web → specialized)
+- **User priority**: `revival.yaml` or `--priority` / `--test-mode` / `--run`
 - **Version discovery**: Extracts pinned versions from dependency files
 - **VCS inference**: Automatically chooses conda vs pypi
 - **Run command cascade**: CI → notebook → test framework → smoke import
+- **pre: steps**: `pip install -e .` (root or nested package dirs)
 - **Notebook auto-detection**: Adds notebook packages and execution commands
+- **Multilang gate**: Detect JS/Go/Rust/Java manifests; VersionClimber only when Python deps exist
+- **Deliverables (Plan 2)**: `environment.yml` + `Dockerfile.revival` after climb success
+- **History fallback (Plan 2)**: If HEAD `vclimb -v` fails, deepen clone and retry older dep-touching commits
+- **App validation (step 8)**: Boot Streamlit/Flask/FastAPI and HTTP-probe
+- **Code repair (step 9)**: Deterministic patches from failure logs + retest
 
 ## CLI Commands
 
@@ -70,6 +90,11 @@ Options:
   --depth N               Git clone depth (default: 1)
   --json-only             Skip PHASE1_SUMMARY.md generation
   --generate-config       Also generate config.yaml
+  --profile PATH          Optional revival.yaml policy file
+  --priority a,b,c        Package climb order override
+  --test-mode MODE        auto | ci | smoke | custom
+  --run 'CMD'             Custom oracle command
+  --max-packages N        Cap packages climbed (default 5)
 ```
 
 ### `generate`
@@ -81,7 +106,30 @@ python -m coderevival generate <profile_path> [options]
 
 Options:
   -o, --output PATH       Output path for config.yaml
+  --profile / --priority / --test-mode / --run / --max-packages
+                          Same policy flags as analyze
 ```
+
+### `revive`
+
+End-to-end: analyze → config.yaml → `vclimb -v` → Revival Report.
+
+```bash
+python -m coderevival revive <url|path> [options]
+
+Options:
+  --output-dir DIR        Clone/output directory (default: workspace/)
+  --depth N               Git clone depth (default: 1)
+  --full                  After -v succeeds, run full vclimb search
+  --skip-vclimb           Skip VersionClimber; still write report
+  --timeout SECONDS       Override timeout (default 600 for -v, 7200 for --full)
+  --history-retries N     On -v fail, try N older dep commits (default 3)
+  --no-history            Disable git history fallback
+  --no-docker             Skip Dockerfile.revival / environment.yml
+  --profile / --priority / --test-mode / --run / --max-packages
+```
+
+See `examples/revival.yaml`, `PLAN1_TEST_REPORT.md`, `PLAN2_TEST_REPORT.md`.
 
 ## Examples
 
@@ -212,9 +260,9 @@ python -m coderevival analyze https://github.com/streamlit/streamlit-hello --gen
 
 ## Requirements
 
-- Python 3.8+
-- PyYAML (optional, for environment.yml parsing)
-- VersionClimber (for running generated configs)
+- Python 3.11+
+- PyYAML (required for `revival.yaml`)
+- VersionClimber in conda env `vclimb` (for running generated configs)
 
 ## License
 

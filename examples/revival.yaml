@@ -1,0 +1,17 @@
+# Example revival.yaml — optional policy overrides for CodeRevival
+# CLI flags (--priority, --test-mode, --run) win over this file.
+
+# Packages to climb first (order = VersionClimber priority)
+packages:
+  - python
+  - numpy
+  - streamlit
+
+# auto | ci | smoke | custom
+test_mode: auto
+
+# Used when test_mode: custom (or when set with --run)
+# run: pytest -q
+
+# Cap climb set (default 5)
+# max_packages: 4

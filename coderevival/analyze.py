@@ -8,6 +8,7 @@ from coderevival.deps import collect
 from coderevival.detectors.blockers import compute_readiness, detect_blockers_and_services
 from coderevival.detectors.build_systems import detect_build_systems
 from coderevival.detectors.ci import parse_ci, scan_workflows_for_signals
+from coderevival.detectors.ecosystems import detect_ecosystems, supports_python_vc
 from coderevival.detectors.languages import detect_languages
 from coderevival.detectors.package_managers import detect_package_managers
 from coderevival.detectors.readme import detect_documentation
@@ -37,6 +38,7 @@ def analyze_repository(
     build_systems = detect_build_systems(files)
     test_frameworks = detect_test_frameworks(files)
     runtime = detect_runtime(root, files)
+    ecosystems = detect_ecosystems(root)
 
     dep_entries, requires_python = collect(root)
     python_info = PythonInfo(
@@ -59,8 +61,7 @@ def analyze_repository(
         root, all_packages, ci_signals, files, runtime.compose
     )
 
-    readiness_status, readiness_notes = compute_readiness(languages.primary, blockers)
-
+    # Build temp profile for VC support check
     profile = RepoProfile(
         repo_url=repo_url,
         clone_path=str(root),
@@ -72,13 +73,23 @@ def analyze_repository(
         build_systems=build_systems,
         test_frameworks=test_frameworks,
         python=python_info,
+        ecosystems=ecosystems,
         runtime_hints=runtime,
         external_services=external,
         blockers=blockers,
-        revival_readiness=RevivalReadiness(
-            python_pipeline=readiness_status,
-            notes=readiness_notes,
-        ),
+        revival_readiness=RevivalReadiness(),
+    )
+
+    has_py = supports_python_vc(profile)
+    readiness_status, readiness_notes = compute_readiness(
+        languages.primary,
+        blockers,
+        has_python_pipeline=has_py,
+        ecosystems=[e.id for e in ecosystems],
+    )
+    profile.revival_readiness = RevivalReadiness(
+        python_pipeline=readiness_status,
+        notes=readiness_notes,
     )
     return profile
 

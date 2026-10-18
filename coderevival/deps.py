@@ -29,8 +29,28 @@ def normalize_name(spec: str) -> str:
     spec = spec.strip().split("#", 1)[0].strip()
     if spec.startswith("-r ") or spec.startswith("-e "):
         return ""
+    # pip section in environment.yml
+    if spec.startswith("pip:"):
+        return ""
     spec = re.split(r"[<>=!~\[]", spec, maxsplit=1)[0].strip()
-    return spec.lower().replace("_", "-")
+    # strip conda channel prefix (conda-forge::numpy)
+    if "::" in spec:
+        spec = spec.split("::", 1)[1]
+    name = spec.lower().replace("_", "-").strip("-")
+    if not is_valid_package_name(name):
+        return ""
+    return name
+
+
+def is_valid_package_name(name: str) -> bool:
+    """Reject conda export noise (_openmp_mutex → -openmp-mutex) and pip flags."""
+    if not name or len(name) < 2:
+        return False
+    if name.startswith("-") or name.startswith("."):
+        return False
+    if name in ("python", "pip"):
+        return True
+    return bool(re.match(r"^[a-zA-Z0-9][a-zA-Z0-9.+-]*$", name))
 
 
 def from_requirements(path: Path) -> list[str]:
@@ -60,18 +80,32 @@ def from_pyproject(path: Path) -> tuple[list[str], str | None]:
 
 
 def from_environment_yml(path: Path) -> list[str]:
+    """Parse environment.yml; skip huge conda env exports (prefer requirements)."""
     names: list[str] = []
     in_deps = False
+    in_pip = False
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if line.strip().startswith("dependencies:"):
             in_deps = True
             continue
         if in_deps:
+            stripped = line.strip()
+            if stripped.startswith("- pip:"):
+                in_pip = True
+                continue
+            if in_pip and line.startswith("    - "):
+                names.append(normalize_name(line.strip()[2:]))
+                continue
             if line.startswith("  - "):
+                in_pip = False
                 names.append(normalize_name(line[4:]))
             elif not line.startswith(" "):
                 break
-    return [n for n in names if n]
+    names = [n for n in names if n]
+    # Full `conda env export` dumps 100+ transitive pkgs — not a project manifest
+    if len(names) > 40:
+        return []
+    return names
 
 
 def from_setup_py(path: Path) -> list[str]:
@@ -90,15 +124,38 @@ def from_setup_py(path: Path) -> list[str]:
 def find_dependency_files(root: Path) -> list[Path]:
     found: list[Path] = []
     seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        if p.is_file() and p not in seen:
+            seen.add(p)
+            found.append(p)
+
     for rel in REQUIREMENTS_GLOBS:
-        p = root / rel
-        if p.is_file() and p not in seen:
-            seen.add(p)
-            found.append(p)
+        _add(root / rel)
     for p in sorted(root.glob("requirements*.txt")):
-        if p.is_file() and p not in seen:
-            seen.add(p)
-            found.append(p)
+        _add(p)
+
+    # Shallow monorepo: backend/pyproject.toml, src/requirements.txt, etc.
+    skip = {".git", "node_modules", "dist", "build", ".venv", "venv", "__pycache__"}
+    try:
+        for child in sorted(root.iterdir()):
+            if not child.is_dir() or child.name in skip or child.name.startswith("."):
+                continue
+            for rel in REQUIREMENTS_GLOBS:
+                _add(child / rel)
+            for p in sorted(child.glob("requirements*.txt")):
+                _add(p)
+            # one more level (backend/pkg/pyproject.toml)
+            try:
+                for grand in sorted(child.iterdir()):
+                    if not grand.is_dir() or grand.name in skip or grand.name.startswith("."):
+                        continue
+                    for rel in ("pyproject.toml", "requirements.txt", "setup.py", "environment.yml"):
+                        _add(grand / rel)
+            except OSError:
+                pass
+    except OSError:
+        pass
     return found
 
 

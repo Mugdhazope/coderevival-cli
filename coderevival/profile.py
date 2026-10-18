@@ -65,6 +65,15 @@ class PythonInfo:
 
 
 @dataclass
+class EcosystemEntry:
+    """Non-Python ecosystem (JS/Go/Rust/Java) — detect + gate only."""
+
+    id: str
+    files: list[str] = field(default_factory=list)
+    packages: list[str] = field(default_factory=list)
+
+
+@dataclass
 class RuntimeHints:
     docker: list[str] = field(default_factory=list)
     devcontainer: bool = False
@@ -89,6 +98,7 @@ class RepoProfile:
     build_systems: list[BuildSystemEntry] = field(default_factory=list)
     test_frameworks: list[TestFrameworkEntry] = field(default_factory=list)
     python: PythonInfo = field(default_factory=PythonInfo)
+    ecosystems: list[EcosystemEntry] = field(default_factory=list)
     runtime_hints: RuntimeHints = field(default_factory=RuntimeHints)
     external_services: list[str] = field(default_factory=list)
     blockers: list[str] = field(default_factory=list)
@@ -147,7 +157,12 @@ class RepoProfile:
                     DependencyFileEntry(**df) for df in py_data["dependency_files"]
                 ]
             data["python"] = PythonInfo(**py_data)
-        
+
+        if "ecosystems" in data:
+            data["ecosystems"] = [
+                EcosystemEntry(**eco) for eco in data["ecosystems"]
+            ]
+
         if "runtime_hints" in data:
             data["runtime_hints"] = RuntimeHints(**data["runtime_hints"])
         
@@ -207,6 +222,17 @@ def write_phase1_summary(profile: RepoProfile, path: Path) -> None:
         if len(df.packages) > 8:
             pkg_preview += f", … ({len(df.packages)} total)"
         lines.append(f"- **{df.path}:** {pkg_preview or '(empty)'}")
+    lines.extend(["", "## Other ecosystems (detect only — no VersionClimber)"])
+    if profile.ecosystems:
+        for eco in profile.ecosystems:
+            pkg_preview = ", ".join(eco.packages[:8])
+            if len(eco.packages) > 8:
+                pkg_preview += f", … ({len(eco.packages)} total)"
+            lines.append(
+                f"- **{eco.id}** ({', '.join(eco.files)}): {pkg_preview or '(manifest only)'}"
+            )
+    else:
+        lines.append("- (none)")
     lines.extend(["", "## Documentation hints"])
     if profile.documentation.readme_paths:
         lines.append(f"- README: {', '.join(profile.documentation.readme_paths)}")
