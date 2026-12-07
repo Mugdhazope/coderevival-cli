@@ -13,7 +13,7 @@ The selected dependencies are `requests` from PyPI and matched versions of `reac
 From the CodeRevival checkout, use a Python 3.11+ environment with CodeRevival's dependencies installed, and make `node`, `npm`, and `vclimb` available. If Conda is on PATH, CodeRevival's existing runner prefers the Conda environment named `vclimb`. Registry and GitHub access are needed for the commands below.
 
 ```sh
-python -m pip install 'pyyaml>=6'
+python -m pip install 'pyyaml>=6' 'packaging>=23'
 work="$(mktemp -d)"
 git clone https://github.com/markfinger/python-react.git "$work/source"
 git -C "$work/source" checkout --detach ce571b56c210e728a54cf88366ebdcabbb943f8d
@@ -25,6 +25,42 @@ git -C "$work/source" diff --exit-code HEAD
 ```
 
 The source must be a local checkout. The output directory must be new and outside that checkout. stdout identifies each trial and its verdict. Inspect `results.json` for the full matrix and the trial folders for generated YAML, npm lockfiles, installation logs, VersionClimber logs, and the oracle report. The command exits zero if at least one pair succeeds. Keep the logs to see which of the other pairs failed and why.
+
+## Let CodeRevival choose the versions
+
+From the same checkout, use the same pinned source and a separate output directory:
+
+```sh
+python -m coderevival joint "$work/source" --auto \
+  --plan examples/python-react/auto-plan.json \
+  --output-dir "$work/auto-results"
+cat "$work/auto-results/candidates.json"
+cat "$work/auto-results/best.json"
+```
+
+The automatic plan names the packages and integration command. Its Python
+constraint (`requests>=2.5.0`) comes from the project's runtime requirement
+in `setup.py`. The plan has no lists of candidate versions. The npm lookup
+uses the ranges from the selected `package.json` and chooses shared stable
+versions for the named React and ReactDOM packages. PyPI candidates require
+a non-yanked release file compatible with the active Python according to its
+published Python requirement. pip resolves Python dependencies for each
+automatic candidate and runs `pip check` before the integration command.
+
+The default grid takes the two newest eligible versions on each side. The
+command ranks by newest `requests` first, then by newest matching React pair.
+It tests the whole grid and writes the first passing row in that ranking to
+`best.json`. This is the best passing pair found within the tested policy
+and budget. Registry contents and the runtime can change candidate selection.
+The user still selects the packages, optional Python constraint, and the
+integration check. npm packages in one group must share the same version.
+
+The automatic demo discovered requests **2.34.2 and 2.34.1**, and matched
+React/ReactDOM **0.14.10 and 0.14.9**, on Python 3.11.9. The ranking selected
+**requests 2.34.2 + React/ReactDOM 0.14.10**, which passed **8 of 8 live HTTP
+tests**. The 12-test rendering module still had its one mocked timeout
+assertion failure. The explicit plan below is useful for showing deliberately
+incompatible versions, including the out-of-range React 19 upgrade probe.
 
 ## How it works
 
@@ -54,7 +90,7 @@ Start with “Python sends props to Node, and Node renders HTML. I added a CodeR
 
 ## What to contribute next
 
-The implemented command moves the loop, setup, and reporting from a demo script into CodeRevival. Users currently pick the candidate versions and the integration command. The experiment enumerates that finite grid, and VersionClimber evaluates the Python selection for each npm environment.
+The command moves the loop, setup, and reporting into CodeRevival. It supports explicit version lists and automatic discovery. Both modes enumerate a finite grid and delegate the Python selection for each npm environment to VersionClimber.
 
 - Add multiple PyPI packages, npm workspace support, and lockfile-aware environments. Record the resolved dependency graph and runtime versions for each cell.
 - Add clearer result categories for service startup, import errors, assertions, and timeouts. The current runner gives setup statuses and records details in per-trial logs.

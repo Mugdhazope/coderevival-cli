@@ -299,5 +299,15 @@ PyPI candidate. npm lifecycle scripts are disabled. This initial command
 supports standalone npm manifests and exact version choices, with a maximum
 of 24 trials. Run it against a trusted checkout and integration command.
 
-See the [python-react walkthrough](docs/joint-demo.md) for the example plan,
-setup commands, four trial results, and current scope.
+Use `--auto` to discover candidates from PyPI and npm in place of explicit
+version lists. In automatic mode, provide `python_package`, an optional
+PEP 440 `python_specifier`, and `npm_packages` (a group that should share one
+version). The command honors the selected npm manifest's ranges, checks PyPI
+release metadata against the active interpreter, and tests the newest stable
+candidates. `--max-versions` selects 1–4 versions per side (default 2).
+The selection order prioritizes the Python package version, then the npm
+version. `candidates.json` records the grid and `best.json` records its
+highest-ranked passing pair, or null when no pair passed.
+
+See the [python-react walkthrough](docs/joint-demo.md) for the example plans,
+setup commands, experiment results, and current scope.
