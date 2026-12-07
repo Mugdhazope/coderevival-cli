@@ -479,6 +479,17 @@ def main(argv: list[str] | None = None) -> int:
     _add_policy_flags(revive_p)
     revive_p.set_defaults(func=cmd_revive)
 
+    from coderevival.joint import cmd_joint
+
+    joint_p = sub.add_parser("joint", help="Evaluate a bounded npm/PyPI integration matrix")
+    joint_p.add_argument("target", help="Local repository checkout")
+    joint_p.add_argument("--plan", required=True, help="JSON matrix and integration command")
+    joint_p.add_argument("--output-dir", required=True, help="New directory for trial evidence")
+    joint_p.add_argument("--timeout", type=int, default=180, help="Per-step timeout in seconds")
+    joint_p.add_argument("--auto", action="store_true", help="Discover and rank npm/PyPI candidates")
+    joint_p.add_argument("--max-versions", type=int, default=2, help="Auto candidates per side (1–4)")
+    joint_p.set_defaults(func=cmd_joint)
+
     args = parser.parse_args(argv)
     return args.func(args)
 

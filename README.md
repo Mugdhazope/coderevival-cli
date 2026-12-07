@@ -280,3 +280,34 @@ Contributions welcome! This project is under active development.
 - **VersionClimber**: Smart dependency version search tool
 - **pip-tools**: Python dependency management
 - **conda/mamba**: Package and environment management
+
+### Repeat a Python/npm integration matrix
+
+`coderevival joint CHECKOUT --plan PLAN.json --output-dir NEW_DIRECTORY`
+evaluates a bounded set of paired environments and writes every trial to
+`results.json`. The explicit JSON plan selects one PyPI package, its exact
+`python_versions`, an `npm_manifest` path relative to the checkout,
+`npm_candidates` as a list of package-to-exact-version objects, optional
+`python_prerequisites`, and an `integration` argument list. The integration
+command receives `{python}`, `{source}`, `{node_modules}`, `{artifacts}`, and
+`{plan_dir}` substitutions. It runs from the checkout and must return nonzero
+when the candidate fails.
+
+The runner uses the controller's Python version, a fresh virtual environment
+and npm tree per trial, and VersionClimber to install and evaluate the specified
+PyPI candidate. npm lifecycle scripts are disabled. This initial command
+supports standalone npm manifests and exact version choices, with a maximum
+of 24 trials. Run it against a trusted checkout and integration command.
+
+Use `--auto` to discover candidates from PyPI and npm in place of explicit
+version lists. In automatic mode, provide `python_package`, an optional
+PEP 440 `python_specifier`, and `npm_packages` (a group that should share one
+version). The command honors the selected npm manifest's ranges, checks PyPI
+release metadata against the active interpreter, and tests the newest stable
+candidates. `--max-versions` selects 1–4 versions per side (default 2).
+The selection order prioritizes the Python package version, then the npm
+version. `candidates.json` records the grid and `best.json` records its
+highest-ranked passing pair, or null when no pair passed.
+
+See the [python-react walkthrough](docs/joint-demo.md) for the example plans,
+setup commands, experiment results, and current scope.

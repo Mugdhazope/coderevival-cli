@@ -1,0 +1,20 @@
+{
+  "npm_manifest": "package.json",
+  "python_package": "requests",
+  "python_prerequisites": [
+    "optional-django==0.3.0",
+    "mock==1.0.1"
+  ],
+  "integration": [
+    "{python}",
+    "{plan_dir}/oracle.py",
+    "{source}",
+    "{node_modules}",
+    "{artifacts}"
+  ],
+  "python_specifier": ">=2.5.0",
+  "npm_packages": [
+    "react",
+    "react-dom"
+  ]
+}
