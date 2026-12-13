@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import yaml
 
-from coderevival.joint import cmd_joint, integration_command, load_plan, trial
+from coderevival.joint import cmd_joint, conda_candidate_record, integration_command, load_plan, trial
 
 
 PLAN = {
@@ -80,9 +80,15 @@ class CondaJointTests(unittest.TestCase):
             cell = root / "trial-01"
             plan = dict(PLAN, python_backend="conda", conda_python="3.11",
                         conda_channels=["conda-forge"], python_prerequisites=["mock==1.0.1"])
+
             def run_logged(args, *_):
                 if args[:2] == ["conda", "create"]:
-                    (cell / "env/conda-meta").mkdir(parents=True)
+                    metadata = Path(args[4]) / "conda-meta"
+                    metadata.mkdir(parents=True)
+                    (metadata / "requests-2.32.5-fixture.json").write_text(json.dumps({
+                        "name": "requests", "version": "2.32.5", "build": "fixture",
+                        "channel": "conda-forge",
+                    }))
                 return True
 
             with patch("coderevival.joint.run_logged", side_effect=run_logged) as command, patch(
@@ -94,6 +100,8 @@ class CondaJointTests(unittest.TestCase):
                 result = trial(plan, root, root, manifest, cell, {"react": "0.14.10"}, "2.32.5", 60)
 
             self.assertEqual(result["status"], "passed")
+            self.assertEqual(result["conda_candidate"]["build"], "fixture")
+            self.assertIsNone(conda_candidate_record(cell / "env", "requests", "2.32.4"))
             config = yaml.safe_load((cell / "search.yaml").read_text())
             package = config["packages"][0]
             prefix = str(cell / "env")
@@ -111,6 +119,14 @@ class CondaJointTests(unittest.TestCase):
                              ["conda", "create", "--yes", "--prefix", prefix])
             self.assertEqual(command.call_args_list[-1].args[0],
                              ["conda", "list", "--prefix", prefix, "--explicit"])
+
+            # A successful runner verdict cannot conceal a different resolved version.
+            with patch("coderevival.joint.run_logged", side_effect=run_logged), patch(
+                "coderevival.joint.run_vclimb", return_value=climb.return_value,
+            ):
+                mismatch = trial(plan, root, root, manifest, root / "trial-02",
+                                 {"react": "0.14.10"}, "2.32.4", 60)
+            self.assertEqual(mismatch["status"], "candidate_mismatch")
 
 
 if __name__ == "__main__":

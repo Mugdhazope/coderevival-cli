@@ -118,8 +118,22 @@ installed without dependencies after Conda finishes. The command runs
 
 Read the trial's `conda-explicit.log` for the resolved Conda artifacts and build
 identifiers. The generated `search.yaml` and VersionClimber log show which
-prefix was installed and tested. The Conda path takes exact candidates.
-Automatic candidate discovery currently uses PyPI and npm.
+prefix was installed and tested. A passing trial also needs a Conda package
+record for the requested exact version. The verdict includes that record's
+version, build, and channel. The example's `oracle.json` records which Python
+ran the original tests and where it imported requests. A skipped or expected
+failure in the eight live tests cannot count as a pass.
+
+The Conda path takes exact candidates. Automatic candidate discovery currently
+uses PyPI and npm. To repeat the two original PyPI/npm regressions with this
+checkout:
+
+```sh
+python -m coderevival joint "$work/source" \
+  --plan examples/python-react/joint-plan.json --output-dir "$work/pypi-results"
+python -m coderevival joint "$work/source" \
+  --auto --plan examples/python-react/auto-plan.json --output-dir "$work/auto-results"
+```
 
 The Conda comparison was verified on macOS arm64 with Conda 25.11.1. It
 resolved conda-forge Python 3.11.18 (build `hd05a0c4_0_cpython`) and requests

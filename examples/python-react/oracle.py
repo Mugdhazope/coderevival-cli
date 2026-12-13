@@ -47,6 +47,8 @@ with (evidence / "node.log").open("w") as log:
             package.__path__ = [str(source / "tests")]
             sys.modules["tests"] = package
             state = {
+                "python_executable": sys.executable,
+                "python_prefix": sys.prefix,
                 "requests": importlib.metadata.version("requests"),
                 "react": json.loads((js_modules / "react/package.json").read_text())["version"],
                 "react_dom": json.loads((js_modules / "react-dom/package.json").read_text())["version"],
@@ -61,6 +63,12 @@ with (evidence / "node.log").open("w") as log:
                 state.update(stage="test_import", tests=0, passed=False,
                              failure=f"{type(error).__name__}: {error}")
             else:
+                import requests
+
+                module_path = Path(requests.__file__).resolve()
+                state["requests_module"] = str(module_path)
+                if not module_path.is_relative_to(Path(sys.prefix).resolve()):
+                    raise RuntimeError("requests was imported from outside the trial environment")
                 # These original tests send requests to the live renderer.
                 integration_names = (
                     "test_can_render_a_component_in_js",
@@ -81,7 +89,11 @@ with (evidence / "node.log").open("w") as log:
                 result = unittest.TextTestRunner(verbosity=2).run(suite)
                 state.update(stage="integration_tests", tests=result.testsRun,
                              failures=len(result.failures), errors=len(result.errors),
-                             passed=result.wasSuccessful() and result.testsRun == len(integration_names),
+                             skipped=len(result.skipped),
+                             expected_failures=len(result.expectedFailures),
+                             passed=(result.wasSuccessful()
+                                     and result.testsRun == len(integration_names)
+                                     and not result.skipped and not result.expectedFailures),
                              full_suite={"tests": full.testsRun,
                                          "failures": len(full.failures), "errors": len(full.errors)})
             (evidence / "oracle.json").write_text(json.dumps(state, indent=2) + "\n")

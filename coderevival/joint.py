@@ -143,6 +143,15 @@ def conda_trial_config(plan: dict, cell: Path, timeout: int) -> dict | None:
     return {"vcs": "conda", "channels": channels, "cmd": shlex.join(install)}
 
 
+def conda_candidate_record(prefix: Path, name: str, version: str) -> dict | None:
+    """Verify the solver installed the exact candidate and capture its build."""
+    for path in sorted((prefix / "conda-meta").glob(f"{name}-*.json")):
+        record = json.loads(path.read_text())
+        if record.get("name") == name and record.get("version") == version:
+            return {key: record[key] for key in ("name", "version", "build", "channel")}
+    return None
+
+
 def trial(plan: dict, plan_dir: Path, source: Path, manifest: Path, cell: Path,
           npm: dict, version: str, timeout: int, *, automatic: bool = False) -> dict:
     cell.mkdir()
@@ -195,18 +204,29 @@ def trial(plan: dict, plan_dir: Path, source: Path, manifest: Path, cell: Path,
         (cell / "runner-error.log").write_text(str(error) + "\n")
         return {"status": "runner_failed"}
     status = "passed" if result.success else "no_solution"
+    metadata = {}
     if backend == "conda":
         recorded = run_logged(
             ["conda", "list", "--prefix", str(cell / "env"), "--explicit"],
             cell, cell / "conda-explicit.log", timeout,
         )
-        if result.success and not recorded:
-            status = "manifest_failed"
+        try:
+            candidate = conda_candidate_record(cell / "env", plan["python_package"], version)
+        except (OSError, ValueError, KeyError) as error:
+            (cell / "conda-record-error.log").write_text(str(error) + "\n")
+            candidate = None
+        if candidate is not None:
+            metadata["conda_candidate"] = candidate
+        if result.success:
+            if candidate is None:
+                status = "candidate_mismatch"
+            elif not recorded:
+                status = "manifest_failed"
     if result.timed_out:
         status = "timed_out"
     elif result.exit_code != 0:
         status = "runner_failed"
-    return {"status": status, "vclimb_exit_code": result.exit_code}
+    return {"status": status, "vclimb_exit_code": result.exit_code, **metadata}
 
 
 def cmd_joint(args) -> int:
