@@ -1,0 +1,12 @@
+{
+  "protocol": "http-json",
+  "components": [
+    {"name": "go", "ecosystem": "go", "path": "go", "start": ["{artifacts}/service"]},
+    {"name": "rust", "ecosystem": "cargo", "path": "rust", "start": ["{artifacts}/cargo-target/debug/joint-rust"]},
+    {"name": "java", "ecosystem": "maven", "path": "maven", "start": ["java", "-cp", "{classpath}", "example.Service"]}
+  ],
+  "request": {"path": "/transform", "json": {"value": 40, "visited": []}},
+  "expect": {"status": 200, "json": {"value": 122, "visited": ["go", "rust", "java"]}},
+  "startup_timeout": 15,
+  "response_timeout": 8
+}
