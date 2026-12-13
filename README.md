@@ -293,7 +293,7 @@ command receives `{python}`, `{source}`, `{node_modules}`, `{artifacts}`, and
 `{plan_dir}` substitutions. It runs from the checkout and must return nonzero
 when the candidate fails.
 
-The runner uses the controller's Python version, a fresh virtual environment
+By default, the runner uses the controller's Python version, a fresh virtual environment
 and npm tree per trial, and VersionClimber to install and evaluate the specified
 PyPI candidate. npm lifecycle scripts are disabled. This initial command
 supports standalone npm manifests and exact version choices, with a maximum
@@ -311,3 +311,10 @@ highest-ranked passing pair, or null when no pair passed.
 
 See the [python-react walkthrough](docs/joint-demo.md) for the example plans,
 setup commands, experiment results, and current scope.
+
+Use `"python_backend": "conda"` in an explicit plan to install the Python
+candidate from Conda. Set `conda_channels` to a list of named channels and
+`conda_python` to a Python minor or patch version. Each trial creates a separate
+Conda prefix and VersionClimber installs the candidate there. The integration
+command uses that prefix's Python. Conda builds and channels are recorded in
+`conda-explicit.log`. PyPI remains the default and supports `--auto`.

@@ -481,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from coderevival.joint import cmd_joint
 
-    joint_p = sub.add_parser("joint", help="Evaluate a bounded npm/PyPI integration matrix")
+    joint_p = sub.add_parser("joint", help="Evaluate a bounded npm and Python integration matrix")
     joint_p.add_argument("target", help="Local repository checkout")
     joint_p.add_argument("--plan", required=True, help="JSON matrix and integration command")
     joint_p.add_argument("--output-dir", required=True, help="New directory for trial evidence")

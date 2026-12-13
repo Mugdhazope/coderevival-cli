@@ -6,7 +6,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from coderevival.joint import cmd_joint, integration_command, load_plan
+import yaml
+
+from coderevival.joint import cmd_joint, integration_command, load_plan, trial
 
 
 PLAN = {
@@ -49,6 +51,66 @@ class JointTests(unittest.TestCase):
                 self.assertEqual(run.call_count, 4)
             results = json.loads((output / "results.json").read_text())
             self.assertEqual([row["status"] for row in results], statuses)
+
+
+class CondaJointTests(unittest.TestCase):
+    def test_conda_requires_named_channels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plan.json"
+            plan = dict(PLAN, python_backend="conda", conda_python="3.11",
+                        conda_channels=["conda-forge ; invalid"])
+            path.write_text(json.dumps(plan))
+            with self.assertRaisesRegex(ValueError, "named channels"):
+                load_plan(path)
+
+    def test_pip_prerequisite_cannot_replace_conda_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plan.json"
+            plan = dict(PLAN, python_backend="conda", conda_python="3.11",
+                        conda_channels=["conda-forge"], python_prerequisites=["Requests==2.7.0"])
+            path.write_text(json.dumps(plan))
+            with self.assertRaisesRegex(ValueError, "cannot replace the Conda candidate"):
+                load_plan(path)
+
+    def test_conda_trial_uses_its_own_prefix_for_install_and_tests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "package.json"
+            manifest.write_text("{}")
+            cell = root / "trial-01"
+            plan = dict(PLAN, python_backend="conda", conda_python="3.11",
+                        conda_channels=["conda-forge"], python_prerequisites=["mock==1.0.1"])
+            def run_logged(args, *_):
+                if args[:2] == ["conda", "create"]:
+                    (cell / "env/conda-meta").mkdir(parents=True)
+                return True
+
+            with patch("coderevival.joint.run_logged", side_effect=run_logged) as command, patch(
+                "coderevival.joint.run_vclimb",
+            ) as climb:
+                climb.return_value.success = True
+                climb.return_value.timed_out = False
+                climb.return_value.exit_code = 0
+                result = trial(plan, root, root, manifest, cell, {"react": "0.14.10"}, "2.32.5", 60)
+
+            self.assertEqual(result["status"], "passed")
+            config = yaml.safe_load((cell / "search.yaml").read_text())
+            package = config["packages"][0]
+            prefix = str(cell / "env")
+            self.assertEqual(package["vcs"], "conda")
+            self.assertEqual(package["channels"], ["conda-forge"])
+            self.assertEqual(package["version"], "2.32.5")
+            self.assertEqual(shlex.split(package["cmd"]), [
+                "conda", "install", "--yes", "--prefix", prefix,
+                "--override-channels",
+            ])
+            self.assertEqual((cell / "env/conda-meta/pinned").read_text(), "python=3.11\n")
+            self.assertIn(str(cell / "env/bin/python"), config["run"])
+            self.assertIn("pip install --no-deps mock==1.0.1", config["run"])
+            self.assertEqual(command.call_args_list[1].args[0][:5],
+                             ["conda", "create", "--yes", "--prefix", prefix])
+            self.assertEqual(command.call_args_list[-1].args[0],
+                             ["conda", "list", "--prefix", prefix, "--explicit"])
 
 
 if __name__ == "__main__":

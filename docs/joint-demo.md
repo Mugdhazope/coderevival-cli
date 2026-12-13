@@ -96,3 +96,36 @@ The command moves the loop, setup, and reporting into CodeRevival. It supports e
 - Add clearer result categories for service startup, import errors, assertions, and timeouts. The current runner gives setup statuses and records details in per-trial logs.
 - Use manifest scope and historical lockfiles to propose candidates. Measure search time and missed passing configurations against the exhaustive bounded grid before adding pruning.
 - Keep install, build, and test outcomes separate in the existing JavaScript runner. A separately tested patch addresses a build succeeding after a failed test. It can be reviewed on its own.
+
+## Run the same live integration checks with Conda
+
+With Conda on PATH and VersionClimber available to CodeRevival's runner, use
+the same pinned checkout and the supplied explicit Conda plan:
+
+```sh
+python -m coderevival joint "$work/source" \
+  --plan examples/python-react/conda-plan.json \
+  --output-dir "$work/conda-results" --timeout 480
+```
+
+The plan asks Conda for Python 3.11 and requests 2.32.5 from conda-forge.
+The two npm choices and the original eight HTTP checks match the corresponding
+PyPI trials. Each trial receives its own Conda prefix under its output
+directory. VersionClimber explicitly targets that prefix when it installs the
+Python candidate. The two pip helpers used by the upstream test module are
+installed without dependencies after Conda finishes. The command runs
+`pip check` before running the integration test.
+
+Read the trial's `conda-explicit.log` for the resolved Conda artifacts and build
+identifiers. The generated `search.yaml` and VersionClimber log show which
+prefix was installed and tested. The Conda path takes exact candidates.
+Automatic candidate discovery currently uses PyPI and npm.
+
+The Conda comparison was verified on macOS arm64 with Conda 25.11.1. It
+resolved conda-forge Python 3.11.18 (build `hd05a0c4_0_cpython`) and requests
+2.32.5 (build `pyhcf101f3_1`). React/ReactDOM 0.14.10 passed all eight live
+HTTP checks. React/ReactDOM 19.2.0 passed two and produced six errors from the
+removed `React.createClass` API. The full rendering module on the passing pair
+still had the separate mocked `timeout` assertion failure. The explicit PyPI
+matrix reproduced its original verdicts and the automatic PyPI/npm matrix
+passed its four discovered candidates in the same verification.

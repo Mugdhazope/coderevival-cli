@@ -1,4 +1,4 @@
-"""Evaluate an explicit PyPI-by-npm matrix with a shared integration command."""
+"""Evaluate Python and npm candidates with a shared integration command."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 
 import yaml
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from coderevival.analyze import analyze_repository
 from coderevival.joint_discovery import discover_npm, discover_python
@@ -27,7 +29,26 @@ def load_plan(path: Path, *, automatic: bool = False) -> dict:
     if not isinstance(plan, dict):
         raise ValueError("expected a JSON object")
     if not isinstance(plan.get("python_package"), str) or not PACKAGE.fullmatch(plan["python_package"]):
-        raise ValueError("expected one PyPI package name")
+        raise ValueError("expected one Python package name")
+    backend = plan.get("python_backend", "pypi")
+    if backend not in ("pypi", "conda"):
+        raise ValueError("python_backend must be pypi or conda")
+    conda_fields = ("conda_channels", "conda_python")
+    if backend == "conda":
+        if automatic:
+            raise ValueError("Conda plans require explicit python_versions and npm_candidates")
+        channels = plan.get("conda_channels")
+        if not isinstance(channels, list) or not channels or any(
+            not isinstance(channel, str) or not PACKAGE.fullmatch(channel)
+            for channel in channels
+        ):
+            raise ValueError("conda_channels must contain named channels, such as conda-forge")
+        runtime = plan.get("conda_python")
+        if not isinstance(runtime, str) or not re.fullmatch(r"3\.\d+(?:\.\d+)?", runtime):
+            raise ValueError("conda_python must specify a Python 3 minor or patch version")
+    elif any(field in plan for field in conda_fields):
+        raise ValueError("conda_channels and conda_python require python_backend=conda")
+
     if automatic:
         if "python_versions" in plan or "npm_candidates" in plan:
             raise ValueError("--auto expects a plan without explicit candidate lists")
@@ -67,6 +88,12 @@ def load_plan(path: Path, *, automatic: bool = False) -> dict:
         raise ValueError("integration must name a command")
     if any(value.startswith("-") for value in plan.get("python_prerequisites", [])):
         raise ValueError("python_prerequisites cannot contain pip options")
+    if backend == "conda":
+        candidate = canonicalize_name(plan["python_package"])
+        for spec in plan.get("python_prerequisites", []):
+            helper = Requirement(spec)
+            if canonicalize_name(helper.name) == candidate:
+                raise ValueError("a pip prerequisite cannot replace the Conda candidate")
     if not isinstance(plan.get("npm_manifest"), str):
         raise ValueError("npm_manifest must be a repository-relative path")
     return plan
@@ -94,6 +121,28 @@ def integration_command(arguments: list[str], paths: dict[str, Path]) -> str:
     return shlex.join(expanded)
 
 
+def conda_trial_config(plan: dict, cell: Path, timeout: int) -> dict | None:
+    """Make a fresh Conda prefix and return the package stanza for VersionClimber."""
+    prefix = cell / "env"
+    runtime = f"python={plan['conda_python']}"
+    channels = plan["conda_channels"]
+    create = ["conda", "create", "--yes", "--prefix", str(prefix),
+              "--override-channels", "--no-default-packages"]
+    for channel in channels:
+        create.extend(["--channel", channel])
+    create.append(runtime)
+    if plan.get("python_prerequisites"):
+        create.append("pip")
+    if not run_logged(create, cell, cell / "conda-create.log", timeout):
+        return None
+
+    # VersionClimber appends channels, then package specs. A native pin
+    # keeps the interpreter fixed without adding an earlier positional spec.
+    (prefix / "conda-meta/pinned").write_text(runtime + "\n")
+    install = ["conda", "install", "--yes", "--prefix", str(prefix), "--override-channels"]
+    return {"vcs": "conda", "channels": channels, "cmd": shlex.join(install)}
+
+
 def trial(plan: dict, plan_dir: Path, source: Path, manifest: Path, cell: Path,
           npm: dict, version: str, timeout: int, *, automatic: bool = False) -> dict:
     cell.mkdir()
@@ -102,12 +151,22 @@ def trial(plan: dict, plan_dir: Path, source: Path, manifest: Path, cell: Path,
     if not run_logged(["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund",
                        "--save-exact", *npm_specs], cell, cell / "npm.log", timeout):
         return {"status": "npm_setup_failed"}
-    if not run_logged([sys.executable, "-m", "venv", str(cell / "env")],
-                      cell, cell / "venv.log", timeout):
-        return {"status": "python_setup_failed"}
+    backend = plan.get("python_backend", "pypi")
+    if backend == "conda":
+        stanza = conda_trial_config(plan, cell, timeout)
+        if stanza is None:
+            return {"status": "python_setup_failed"}
+    else:
+        if not run_logged([sys.executable, "-m", "venv", str(cell / "env")],
+                          cell, cell / "venv.log", timeout):
+            return {"status": "python_setup_failed"}
+        install = [str(cell / "env/bin/python"), "-m", "pip", "install"]
+        if not automatic:
+            install.append("--no-deps")
+        stanza = {"vcs": "pypi", "cmd": shlex.join(install)}
     python = cell / "env/bin/python"
     prerequisites = plan.get("python_prerequisites", [])
-    if prerequisites and not run_logged(
+    if backend == "pypi" and prerequisites and not run_logged(
         [str(python), "-m", "pip", "install", *prerequisites],
         cell, cell / "pip.log", timeout,
     ):
@@ -117,16 +176,15 @@ def trial(plan: dict, plan_dir: Path, source: Path, manifest: Path, cell: Path,
         "python": python, "source": source, "node_modules": cell / "node_modules",
         "artifacts": cell, "plan_dir": plan_dir,
     })
-    install = [str(python), "-m", "pip", "install"]
+    if backend == "conda" and prerequisites:
+        # Let Conda solve first, then install only the declared pip helpers.
+        extras = shlex.join([str(python), "-m", "pip", "install", "--no-deps", *prerequisites])
+        check = shlex.join([str(python), "-m", "pip", "check"])
+        command = f"{extras} && {check} && {command}"
     if automatic:
         command = shlex.join([str(python), "-m", "pip", "check"]) + " && " + command
-    else:
-        install.append("--no-deps")
     config = {
-        "packages": [{
-            "name": plan["python_package"], "vcs": "pypi", "version": version,
-            "hierarchy": 1, "cmd": shlex.join(install),
-        }],
+        "packages": [{"name": plan["python_package"], "version": version, "hierarchy": 1, **stanza}],
         "run": f"cd {shlex.quote(str(source))} && {command}",
     }
     config_path = cell / "search.yaml"
@@ -137,6 +195,13 @@ def trial(plan: dict, plan_dir: Path, source: Path, manifest: Path, cell: Path,
         (cell / "runner-error.log").write_text(str(error) + "\n")
         return {"status": "runner_failed"}
     status = "passed" if result.success else "no_solution"
+    if backend == "conda":
+        recorded = run_logged(
+            ["conda", "list", "--prefix", str(cell / "env"), "--explicit"],
+            cell, cell / "conda-explicit.log", timeout,
+        )
+        if result.success and not recorded:
+            status = "manifest_failed"
     if result.timed_out:
         status = "timed_out"
     elif result.exit_code != 0:
@@ -190,6 +255,10 @@ def cmd_joint(args) -> int:
         }, indent=2) + "\n")
         print(f"Discovered {len(python_versions)} PyPI × {len(npm_candidates)} npm candidates", flush=True)
 
+    backend = plan.get("python_backend", "pypi")
+    if backend == "conda" and not shutil.which("conda"):
+        print("joint: the Conda backend requires conda on PATH", file=sys.stderr)
+        return 2
     analyze_repository(source).write_json(output / "repo_profile.json")
     print(f"CodeRevival profile: {output / 'repo_profile.json'}", flush=True)
     results = []
@@ -203,7 +272,10 @@ def cmd_joint(args) -> int:
               flush=True)
         outcome = trial(plan, plan_path.parent, source, manifest, cell, npm, version, args.timeout,
                         automatic=automatic)
-        results.append({"python_version": version, "npm": npm, "artifacts": cell.name, **outcome})
+        row = {"python_version": version, "npm": npm, "artifacts": cell.name, **outcome}
+        if backend == "conda":
+            row["python_backend"] = backend
+        results.append(row)
         pending = output / "results.tmp"
         pending.write_text(json.dumps(results, indent=2) + "\n")
         pending.replace(output / "results.json")
