@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import shutil
@@ -42,15 +43,33 @@ class VClimbResult:
 
         if "No configuration found that works" in live or "No configuration found that works" in log_tail:
             return False
-        if re.search(r"ModuleNotFoundError|ImportError", live):
+        # Rejected candidates can fail to import before a later one succeeds.
+        # Require a validated final marker in this invocation's live output;
+        # an appended log from an older run must not override a current error.
+        if re.search(r"ModuleNotFoundError|ImportError", live) and not _has_final_configuration(live):
             return False
 
         return _has_real_solution(blob)
 
 
+def _has_final_configuration(blob: str) -> bool:
+    markers = re.findall(r"best final configuration[^\n]*?:\s*(\[.*\])", blob)
+    if not markers:
+        return False
+    try:
+        value = ast.literal_eval(markers[-1])
+    except (ValueError, SyntaxError):
+        return False
+    return isinstance(value, list) and bool(value) and all(
+        isinstance(pair, (list, tuple)) and len(pair) == 2
+        and all(isinstance(item, str) and bool(item) for item in pair)
+        for pair in value
+    )
+
+
 def _has_real_solution(blob: str) -> bool:
     """True only if VC found a non-empty winning config."""
-    if "best final configuration" in blob and "[['python'" in blob.replace(" ", ""):
+    if _has_final_configuration(blob):
         return True
     # "Solution is:" followed by at least one package/version line
     m = re.search(
