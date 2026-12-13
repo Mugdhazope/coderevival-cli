@@ -318,3 +318,11 @@ candidate from Conda. Set `conda_channels` to a list of named channels and
 Conda prefix and VersionClimber installs the candidate there. The integration
 command uses that prefix's Python. Conda builds and channels are recorded in
 `conda-explicit.log`. PyPI remains the default and supports `--auto`.
+
+### Test Go, Cargo, and Maven services together
+
+Use a `"protocol": "http-json"` plan with ordered components, a JSON request,
+and an expected response. `joint` resolves and builds each component from its
+manifest, starts the services on loopback, and checks the response through
+the chain. See the [HTTP/JSON demo](docs/joint-http-json.md) for commands,
+test cases, and results.

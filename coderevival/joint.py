@@ -17,6 +17,7 @@ from packaging.utils import canonicalize_name
 
 from coderevival.analyze import analyze_repository
 from coderevival.joint_discovery import discover_npm, discover_python
+from coderevival.joint_http import component_paths, run_http_plan, validate_http_plan
 from coderevival.runner import run_vclimb
 
 PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -28,6 +29,11 @@ def load_plan(path: Path, *, automatic: bool = False) -> dict:
     plan = json.loads(path.read_text())
     if not isinstance(plan, dict):
         raise ValueError("expected a JSON object")
+    if "protocol" in plan:
+        if plan["protocol"] != "http-json" or automatic:
+            raise ValueError("protocol must be http-json and cannot be used with --auto")
+        validate_http_plan(plan)
+        return plan
     if not isinstance(plan.get("python_package"), str) or not PACKAGE.fullmatch(plan["python_package"]):
         raise ValueError("expected one Python package name")
     backend = plan.get("python_backend", "pypi")
@@ -241,15 +247,21 @@ def cmd_joint(args) -> int:
         if not 1 <= limit <= 4:
             raise ValueError("--max-versions must be between 1 and 4")
         plan = load_plan(plan_path, automatic=automatic)
-        manifest = (source / plan["npm_manifest"]).resolve()
-        if not manifest.is_relative_to(source) or not manifest.is_file() or manifest.name != "package.json":
-            raise ValueError("npm_manifest must select a package.json inside the target")
+        if plan.get("protocol") == "http-json":
+            paths = component_paths(plan, source)
+        else:
+            manifest = (source / plan["npm_manifest"]).resolve()
+            if not manifest.is_relative_to(source) or not manifest.is_file() or manifest.name != "package.json":
+                raise ValueError("npm_manifest must select a package.json inside the target")
         if output.is_relative_to(source):
             raise ValueError("output must be separate from the target checkout")
         output.mkdir(parents=True, exist_ok=False)
     except (OSError, ValueError) as error:
         print(f"joint: {error}", file=sys.stderr)
         return 2
+
+    if plan.get("protocol") == "http-json":
+        return run_http_plan(plan, paths, output, args.timeout)
 
     if automatic:
         try:

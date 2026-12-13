@@ -481,9 +481,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from coderevival.joint import cmd_joint
 
-    joint_p = sub.add_parser("joint", help="Evaluate a bounded npm and Python integration matrix")
+    joint_p = sub.add_parser("joint", help="Test a Python/npm matrix or an HTTP/JSON service plan")
     joint_p.add_argument("target", help="Local repository checkout")
-    joint_p.add_argument("--plan", required=True, help="JSON matrix and integration command")
+    joint_p.add_argument("--plan", required=True, help="JSON integration plan")
     joint_p.add_argument("--output-dir", required=True, help="New directory for trial evidence")
     joint_p.add_argument("--timeout", type=int, default=180, help="Per-step timeout in seconds")
     joint_p.add_argument("--auto", action="store_true", help="Discover and rank npm/PyPI candidates")
